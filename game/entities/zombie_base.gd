@@ -399,25 +399,26 @@ func start_chase():
 func take_damage(amount: int, source: String = "generic"):
 	if current_state == "DEAD":
 		return
-	
-	current_health -= amount
-	DebugManager.log_entities("Zombie took %d damage! HP: %d/%d" % [amount, current_health, max_health])
-	
+
+	var final_damage := amount
+	if source == "pistol" and player and is_instance_valid(player) and player.has_method("raycast"):
+		var hit = player.raycast(60.0, 0xFFFFFFFF, true, true)
+		if not hit.is_empty():
+			var hit_pos: Vector3 = hit.get("position", Vector3.ZERO)
+			if hit_pos.y >= global_position.y + 1.32:
+				final_damage = maxi(amount * 2, 10)
+
+	current_health -= final_damage
+	DebugManager.log_entities("Zombie took %d damage! HP: %d/%d" % [final_damage, current_health, max_health])
+
 	if hit_audio_player and source != "pistol":
 		hit_audio_player.pitch_scale = randf_range(0.9, 1.1)
 		hit_audio_player.play()
-	
+
 	if current_health <= 0:
 		die()
 	else:
-		# If user wanted hit reaction with physical impulse (e.g. shot), we'd need active ragdoll.
-		# For now, sticking to animation hit reaction but keeping structure open.
-
-		# Random hit reaction
 		hit_anim_variant = randi() % 2
-		
-		# If already hit, we might want to restart animation or just let it play.
-		# Choosing to restart for better responsiveness.
 		if current_state == "HIT":
 			if anim_player:
 				anim_player.seek(4.5 if hit_anim_variant == 0 else 5.2)

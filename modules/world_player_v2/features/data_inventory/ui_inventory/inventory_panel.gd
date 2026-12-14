@@ -14,17 +14,16 @@ const ItemDefs = preload("res://modules/world_player_v2/features/data_inventory/
 var inventory_slots: Array = []
 var inventory_ref: Node = null
 var open_tween: Tween = null
+var _starter_kit_granted: bool = false
 
 var char_name_label: Label
 var char_level_label: Label
 
-# 3D-превью персонажа в SubViewport
 var preview_viewport: SubViewport
 var preview_pivot: Node3D
 var preview_camera: Camera3D
 var is_rotating_preview: bool = false
 
-# 6 слотов аксессуаров слева от персонажа
 var equip_slots: Dictionary = {}
 var context_menu: PopupMenu = null
 var context_target: Dictionary = {}
@@ -56,7 +55,17 @@ func _ready() -> void:
 	if has_node("/root/PlayerSignals"):
 		PlayerSignals.inventory_toggled.connect(_on_inventory_toggled)
 		PlayerSignals.inventory_changed.connect(refresh_display)
+	
+	call_deferred("_grant_starter_kit_on_spawn")
 
+func _grant_starter_kit_on_spawn() -> void:
+	for i in range(15):
+		await get_tree().create_timer(0.3).timeout
+		_find_references()
+		if inventory_ref:
+			_apply_registration_profile_and_kit()
+			refresh_display()
+			return
 func _build_context_menu() -> void:
 	context_menu = PopupMenu.new()
 	context_menu.name = "ItemContextMenu"
@@ -83,10 +92,8 @@ func _make_card_box(border_col: Color = Color(1, 1, 1, 0.12), bg_alpha: float = 
 
 func _build_endzone_character_inventory() -> void:
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	
 	var vbox = get_node_or_null("VBox")
-	if not vbox:
-		return
+	if not vbox: return
 	
 	var header_row = HBoxContainer.new()
 	header_row.add_theme_constant_override("separation", 12)
@@ -107,7 +114,7 @@ func _build_endzone_character_inventory() -> void:
 	title_box.add_child(main_lbl)
 	
 	var sub_lbl = Label.new()
-	sub_lbl.text = "Перетащите предмет в слот аксессуара или нажмите ПКМ, чтобы надеть / снять"
+	sub_lbl.text = "Перетащите предмет в слот быстрого доступа или надевайте аксессуары через ПКМ"
 	sub_lbl.add_theme_font_size_override("font_size", 12)
 	sub_lbl.add_theme_color_override("font_color", Color(0.65, 0.68, 0.74))
 	title_box.add_child(sub_lbl)
@@ -123,120 +130,19 @@ func _build_endzone_character_inventory() -> void:
 	close_btn.add_theme_stylebox_override("normal", close_sb)
 	close_btn.add_theme_stylebox_override("hover", close_sb)
 	close_btn.pressed.connect(func():
-		if has_node("/root/PlayerSignals"):
-			PlayerSignals.inventory_toggled.emit(false)
-		else:
-			visible = false
+		if has_node("/root/PlayerSignals"): PlayerSignals.inventory_toggled.emit(false)
+		else: visible = false
 	)
 	header_row.add_child(close_btn)
 	
 	for child in vbox.get_children():
 		if child is Label and child.text.strip_edges().to_upper() == "INVENTORY":
 			child.visible = false
-	var split = HBoxContainer.new()
-	split.add_theme_constant_override("separation", 14)
-	vbox.add_child(split)
-	
-	# --- КОЛОНКА 1 (САМАЯ ЛЕВАЯ): 6 ПУСТЫХ СЛОТОВ ДЛЯ АКСЕССУАРОВ ---
-	var acc_card = PanelContainer.new()
-	acc_card.add_theme_stylebox_override("panel", _make_card_box(Color(1, 1, 1, 0.12), 0.86))
-	split.add_child(acc_card)
-	
-	var acc_col = VBoxContainer.new()
-	acc_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	acc_col.add_theme_constant_override("separation", 8)
-	acc_card.add_child(acc_col)
-	
-	for s in ACCESSORY_SLOTS:
-		acc_col.add_child(_create_empty_equip_slot(s["id"], s["hint"]))
-	
-	# --- КОЛОНКА 2: ЖИВОЙ 3D-ПЕРСОНАЖ (В ОДЕЖДЕ ИЛИ В ТРУСАХ) + НИК И УРОВЕНЬ СНИЗУ ---
-	var char_card = PanelContainer.new()
-	char_card.custom_minimum_size = Vector2(240, 0)
-	char_card.add_theme_stylebox_override("panel", _make_card_box(Color(0.28, 0.82, 1.0, 0.25), 0.88))
-	split.add_child(char_card)
-	
-	var char_vbox = VBoxContainer.new()
-	char_vbox.add_theme_constant_override("separation", 10)
-	char_card.add_child(char_vbox)
-	
-	var vp_container = SubViewportContainer.new()
-	vp_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vp_container.custom_minimum_size = Vector2(215, 340)
-	vp_container.stretch = true
-	vp_container.tooltip_text = "Зажмите ЛКМ и потяните, чтобы повернуть персонажа"
-	vp_container.gui_input.connect(_on_preview_gui_input)
-	char_vbox.add_child(vp_container)
-	
-	preview_viewport = SubViewport.new()
-	preview_viewport.transparent_bg = true
-	preview_viewport.own_world_3d = true
-	preview_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	vp_container.add_child(preview_viewport)
-	
-	var world_env = WorldEnvironment.new()
-	var env = Environment.new()
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.85, 0.90, 0.96)
-	env.ambient_light_energy = 1.1
-	world_env.environment = env
-	preview_viewport.add_child(world_env)
-	
-	var dir_light = DirectionalLight3D.new()
-	dir_light.rotation_degrees = Vector3(-35, 30, 0)
-	dir_light.light_energy = 1.2
-	preview_viewport.add_child(dir_light)
-	
-	preview_camera = Camera3D.new()
-	preview_camera.position = Vector3(0, 0.98, 1.55)
-	preview_camera.look_at_from_position(Vector3(0, 0.98, 1.55), Vector3(0, 0.95, 0), Vector3.UP)
-	preview_viewport.add_child(preview_camera)
-	
-	preview_pivot = Node3D.new()
-	preview_pivot.name = "CharacterPivot"
-	preview_viewport.add_child(preview_pivot)
-	
-	var info_box = PanelContainer.new()
-	info_box.add_theme_stylebox_override("panel", _make_card_box(Color(1, 1, 1, 0.10), 0.75))
-	char_vbox.add_child(info_box)
-	
-	var info_row = HBoxContainer.new()
-	info_box.add_child(info_row)
-	
-	char_name_label = Label.new()
-	char_name_label.text = "Artem_Kurbanov"
-	char_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	char_name_label.add_theme_font_size_override("font_size", 14)
-	char_name_label.add_theme_color_override("font_color", Color.WHITE)
-	info_row.add_child(char_name_label)
-	
-	char_level_label = Label.new()
-	char_level_label.text = "1 lvl"
-	char_level_label.add_theme_font_size_override("font_size", 14)
-	char_level_label.add_theme_color_override("font_color", Color(0.98, 0.80, 0.18))
-	info_row.add_child(char_level_label)
-	
-	# --- КОЛОНКА 3 (СПРАВА): СЕТКА ПРЕДМЕТОВ ИНВЕНТАРЯ ---
-	var grid_card = PanelContainer.new()
-	grid_card.add_theme_stylebox_override("panel", _make_card_box(Color(1, 1, 1, 0.12), 0.86))
-	split.add_child(grid_card)
-	
-	if inventory_grid:
-		inventory_grid.get_parent().remove_child(inventory_grid)
-		inventory_grid.columns = 6
-		inventory_grid.add_theme_constant_override("h_separation", 8)
-		inventory_grid.add_theme_constant_override("v_separation", 8)
-		grid_card.add_child(inventory_grid)
-
 func _sync_character_3d_preview() -> void:
-	if not preview_pivot:
-		return
-	for c in preview_pivot.get_children():
-		c.queue_free()
-	
+	if not preview_pivot: return
+	for c in preview_pivot.get_children(): c.queue_free()
 	var player = get_tree().get_first_node_in_group("player")
-	if not player:
-		return
+	if not player: return
 	
 	var visual_root: Node3D = null
 	for candidate_name in ["CharacterModel", "Model", "Visuals", "Mesh", "Armature", "Body"]:
@@ -253,8 +159,7 @@ func _sync_character_3d_preview() -> void:
 			mesh.visible = true
 			mesh.layers = 1
 		preview_pivot.add_child(clone)
-		for tree in clone.find_children("*", "AnimationTree", true, false):
-			tree.active = false
+		for tree in clone.find_children("*", "AnimationTree", true, false): tree.active = false
 		for skel in clone.find_children("*", "Skeleton3D", true, false):
 			skel.reset_bone_poses()
 			for bone_idx in range(skel.get_bone_count()):
@@ -271,25 +176,18 @@ func _sync_character_3d_preview() -> void:
 						var sign_dir = 1.0 if is_left else -1.0
 						var q = Quaternion.from_euler(Vector3(0.0, 0.0, deg_to_rad(75.0 * sign_dir)))
 						skel.set_bone_pose_rotation(bone_idx, skel.get_bone_pose_rotation(bone_idx) * q)
-
 		for anim in clone.find_children("*", "AnimationPlayer", true, false):
 			var played = false
 			for anim_name in anim.get_animation_list():
 				if "idle" in anim_name.to_lower() or "stand" in anim_name.to_lower():
-					anim.play(anim_name)
-					played = true
-					break
-			if not played:
-				anim.stop()
+					anim.play(anim_name); played = true; break
+			if not played: anim.stop()
 	else:
 		_build_fallback_underwear_mannequin()
 
 func _build_fallback_underwear_mannequin() -> void:
-	var skin_mat = StandardMaterial3D.new()
-	skin_mat.albedo_color = Color(0.86, 0.68, 0.56)
-	var underwear_mat = StandardMaterial3D.new()
-	underwear_mat.albedo_color = Color(0.14, 0.16, 0.20)
-	
+	var skin_mat = StandardMaterial3D.new(); skin_mat.albedo_color = Color(0.86, 0.68, 0.56)
+	var underwear_mat = StandardMaterial3D.new(); underwear_mat.albedo_color = Color(0.14, 0.16, 0.20)
 	var parts = [
 		{"size": Vector3(0.32, 0.32, 0.32), "pos": Vector3(0, 1.56, 0), "mat": skin_mat},
 		{"size": Vector3(0.46, 0.52, 0.24), "pos": Vector3(0, 1.12, 0), "mat": skin_mat},
@@ -300,24 +198,27 @@ func _build_fallback_underwear_mannequin() -> void:
 		{"size": Vector3(0.14, 0.56, 0.14), "pos": Vector3(0.32, 1.08, 0), "mat": skin_mat}
 	]
 	for p in parts:
-		var mi = MeshInstance3D.new()
-		var box = BoxMesh.new()
-		box.size = p["size"]
-		mi.mesh = box
-		mi.material_override = p["mat"]
-		mi.position = p["pos"]
-		preview_pivot.add_child(mi)
+		var mi = MeshInstance3D.new(); var box = BoxMesh.new(); box.size = p["size"]
+		mi.mesh = box; mi.material_override = p["mat"]; mi.position = p["pos"]; preview_pivot.add_child(mi)
 
 func _on_preview_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		is_rotating_preview = event.pressed
 	elif event is InputEventMouseMotion and is_rotating_preview and preview_pivot:
 		preview_pivot.rotate_y(event.relative.x * 0.015)
+
+func _is_wearable_item(item: Dictionary) -> bool:
+	if item.get("is_firearm", false): return false
+	if item.has("equip_slot") and item["equip_slot"] != "": return true
+	var n = item.get("name", "").to_lower()
+	for kw in ["шлем", "шапк", "кепк", "маск", "очк", "рюкзак", "сумк", "брон", "час", "куртк", "штаны", "одежд"]:
+		if kw in n: return true
+	return false
 func _create_empty_equip_slot(slot_id: String, hint_text: String) -> Control:
 	var slot_box = EndzoneEquipDropSlot.new()
 	slot_box.slot_id = slot_id
 	slot_box.custom_minimum_size = Vector2(58, 58)
-	slot_box.tooltip_text = hint_text + " (перетащите предмет или ПКМ)"
+	slot_box.tooltip_text = hint_text + " (только одежда и аксессуары)"
 	slot_box.add_theme_stylebox_override("panel", _make_ez_inv_slot_box(false))
 	slot_box.mouse_entered.connect(func(): slot_box.add_theme_stylebox_override("panel", _make_ez_inv_slot_box(true)))
 	slot_box.mouse_exited.connect(func(): slot_box.add_theme_stylebox_override("panel", _make_ez_inv_slot_box(false)))
@@ -347,27 +248,20 @@ func _create_empty_equip_slot(slot_id: String, hint_text: String) -> Control:
 	item_name_lbl.visible = false
 	slot_box.add_child(item_name_lbl)
 	
-	equip_slots[slot_id] = {
-		"item": {},
-		"ui": slot_box,
-		"hint": hint_lbl,
-		"icon": icon_rect,
-		"name_lbl": item_name_lbl
-	}
+	equip_slots[slot_id] = {"item": {}, "ui": slot_box, "hint": hint_lbl, "icon": icon_rect, "name_lbl": item_name_lbl}
 	return slot_box
 
 func _on_inventory_slot_gui_input(event: InputEvent, inv_index: int) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		_find_references()
-		if not inventory_ref or not inventory_ref.has_method("get_slot"):
-			return
+		if not inventory_ref or not inventory_ref.has_method("get_slot"): return
 		var slot_data = inventory_ref.get_slot(inv_index)
 		var item = slot_data.get("item", {})
-		if item.is_empty() or item.get("id", "empty") == "empty":
-			return
+		if item.is_empty() or item.get("id", "empty") == "empty": return
 		context_target = {"type": "inv", "index": inv_index, "item": item}
 		context_menu.clear()
-		context_menu.add_item("Надеть", 1)
+		if _is_wearable_item(item):
+			context_menu.add_item("Надеть", 1)
 		context_menu.add_item("Выбросить", 2)
 		context_menu.position = get_viewport().get_mouse_position()
 		context_menu.popup()
@@ -376,8 +270,7 @@ func _on_equip_slot_gui_input(event: InputEvent, slot_id: String) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		var eq = equip_slots.get(slot_id, {})
 		var item = eq.get("item", {})
-		if item.is_empty():
-			return
+		if item.is_empty(): return
 		context_target = {"type": "equip", "slot_id": slot_id, "item": item}
 		context_menu.clear()
 		context_menu.add_item("Снять", 3)
@@ -388,8 +281,8 @@ func _on_context_menu_selected(id: int) -> void:
 	if id == 1 and context_target.get("type") == "inv":
 		var inv_idx = context_target["index"]
 		var item = context_target["item"]
-		var target_slot = item.get("equip_slot", _guess_equip_slot(item))
-		_equip_from_inventory(inv_idx, target_slot)
+		if _is_wearable_item(item):
+			_equip_from_inventory(inv_idx, item.get("equip_slot", _guess_equip_slot(item)))
 	elif id == 2 and context_target.get("type") == "inv":
 		var inv_idx = context_target["index"]
 		var slot_data = inventory_ref.get_slot(inv_idx)
@@ -409,16 +302,13 @@ func _guess_equip_slot(item: Dictionary) -> String:
 func _on_item_dropped_to_equip(source_index: int, target_slot_id: String) -> void:
 	if source_index >= 0 and source_index < 27:
 		_equip_from_inventory(source_index, target_slot_id)
-
 func _equip_from_inventory(inv_index: int, target_slot_id: String) -> void:
 	_find_references()
-	if not inventory_ref or not equip_slots.has(target_slot_id):
-		return
+	if not inventory_ref or not equip_slots.has(target_slot_id): return
 	var slot_data = inventory_ref.get_slot(inv_index)
 	var item = slot_data.get("item", {})
-	if item.is_empty() or item.get("id", "empty") == "empty":
+	if item.is_empty() or item.get("id", "empty") == "empty" or not _is_wearable_item(item):
 		return
-	
 	var old_equipped = equip_slots[target_slot_id]["item"]
 	if not old_equipped.is_empty():
 		inventory_ref.set_slot(inv_index, old_equipped, 1)
@@ -427,19 +317,16 @@ func _equip_from_inventory(inv_index: int, target_slot_id: String) -> void:
 			inventory_ref.set_slot(inv_index, item, slot_data["count"] - 1)
 		else:
 			inventory_ref.clear_slot(inv_index)
-	
 	_set_equip_slot_visual(target_slot_id, item)
 	equipment_changed.emit(target_slot_id, item)
 	_sync_character_3d_preview()
 	refresh_display()
+
 func _unequip_to_inventory(slot_id: String) -> void:
 	_find_references()
-	if not inventory_ref or not equip_slots.has(slot_id):
-		return
+	if not inventory_ref or not equip_slots.has(slot_id): return
 	var item = equip_slots[slot_id]["item"]
-	if item.is_empty():
-		return
-	
+	if item.is_empty(): return
 	var all_slots = inventory_ref.get_all_slots()
 	for i in range(all_slots.size()):
 		var s_item = all_slots[i].get("item", {})
@@ -460,8 +347,7 @@ func _set_equip_slot_visual(slot_id: String, item: Dictionary) -> void:
 	if has_item:
 		eq["name_lbl"].text = item.get("name", "")
 		if item.has("icon") and item["icon"] != "" and ResourceLoader.exists(item["icon"]):
-			eq["icon"].texture = load(item["icon"])
-			eq["icon"].visible = true
+			eq["icon"].texture = load(item["icon"]); eq["icon"].visible = true
 		else:
 			eq["icon"].visible = false
 	else:
@@ -470,10 +356,8 @@ func _set_equip_slot_visual(slot_id: String, item: Dictionary) -> void:
 class EndzoneEquipDropSlot extends PanelContainer:
 	signal item_dropped_to_equip(source_index: int, target_slot_id: String)
 	var slot_id: String = ""
-	
 	func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
 		return data is Dictionary and data.has("source_index")
-	
 	func _drop_data(_at_position: Vector2, data: Variant) -> void:
 		if data is Dictionary and data.has("source_index"):
 			item_dropped_to_equip.emit(data["source_index"], slot_id)
@@ -496,13 +380,11 @@ func _style_ez_inventory_slot(slot: Control) -> void:
 		child.add_theme_font_size_override("font_size", 10)
 		child.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
 		child.add_theme_constant_override("outline_size", 2)
-
 func _on_inventory_toggled(is_open: bool) -> void:
-	if open_tween and open_tween.is_valid():
-		open_tween.kill()
-	
+	if open_tween and open_tween.is_valid(): open_tween.kill()
 	if is_open:
 		_find_references()
+		_apply_registration_profile_and_kit()
 		refresh_display()
 		_sync_character_3d_preview()
 		visible = true
@@ -513,16 +395,49 @@ func _on_inventory_toggled(is_open: bool) -> void:
 		open_tween.tween_property(self, "modulate:a", 1.0, 0.15)
 		open_tween.tween_property(self, "scale", Vector2.ONE, 0.15)
 	else:
-		if context_menu:
-			context_menu.hide()
+		if context_menu: context_menu.hide()
 		visible = false
 
 func _find_references() -> void:
-	if inventory_ref:
-		return
+	if inventory_ref: return
 	var player = get_tree().get_first_node_in_group("player")
-	if player:
-		inventory_ref = player.get_node_or_null("Systems/Inventory")
+	if player: inventory_ref = player.get_node_or_null("Systems/Inventory")
+
+func _find_def_by_id(item_id: String) -> Dictionary:
+	if item_id == "heavy_pistol":
+		return ItemDefs.get_heavy_pistol_definition()
+	if item_id == "car_keys":
+		return ItemDefs.get_car_keys_definition()
+	for it in ItemDefs.get_test_items():
+		if it.get("id") == item_id:
+			return it.duplicate(true)
+	return {}
+
+func _apply_registration_profile_and_kit() -> void:
+	if not get_tree().has_meta("endzone_user_data"): return
+	var udata: Dictionary = get_tree().get_meta("endzone_user_data")
+	var nick: String = udata.get("username", "")
+	if nick != "" and char_name_label: char_name_label.text = nick
+	if _starter_kit_granted or not inventory_ref: return
+	_starter_kit_granted = true
+	var role: String = udata.get("role", "survivor")
+	var starter_list: Array = []
+	if role == "hermit":
+		starter_list = [
+			{"id": "axe_stone", "count": 1},
+			{"id": "shovel", "count": 1},
+			{"id": "bucket_water", "count": 1}
+		]
+	else:
+		starter_list = [
+			{"id": "heavy_pistol", "count": 1},
+			{"id": "bucket_water", "count": 1},
+			{"id": "block_cube", "count": 4}
+		]
+	for entry in starter_list:
+		var item_dict := _find_def_by_id(entry["id"])
+		if not item_dict.is_empty() and inventory_ref.has_method("add_item"):
+			inventory_ref.add_item(item_dict, entry["count"])
 
 func refresh_display() -> void:
 	_find_references()
@@ -532,44 +447,34 @@ func refresh_display() -> void:
 			inventory_slots[i].set_slot_data(data[i], i)
 
 func handle_slot_drop(source_index: int, target_index: int) -> void:
-	if source_index == target_index:
-		return
-	var source_is_hotbar = source_index >= 100
-	var target_is_hotbar = target_index >= 100
-	if source_is_hotbar or target_is_hotbar:
+	if source_index == target_index: return
+	if source_index >= 100 or target_index >= 100:
 		var hud = get_parent()
 		if hud and hud.has_method("handle_slot_drop"):
 			hud.handle_slot_drop(source_index, target_index)
 			refresh_display()
 		return
 	_find_references()
-	if not inventory_ref:
-		return
-	var source_data = inventory_ref.get_slot(source_index) if inventory_ref.has_method("get_slot") else {}
-	var target_data = inventory_ref.get_slot(target_index) if inventory_ref.has_method("get_slot") else {}
+	if not inventory_ref: return
+	var source_data = inventory_ref.get_slot(source_index)
+	var target_data = inventory_ref.get_slot(target_index)
 	var source_item = source_data.get("item", {})
 	var source_count = source_data.get("count", 0)
 	var target_item = target_data.get("item", {})
 	var target_count = target_data.get("count", 0)
-	if inventory_ref.has_method("set_slot"):
-		if source_item.get("id") == target_item.get("id") and source_item.get("id") != "empty":
-			var stack_size = source_item.get("stack_size", 64)
-			var space = stack_size - target_count
-			var to_move = min(source_count, space)
-			inventory_ref.set_slot(target_index, target_item, target_count + to_move)
-			if source_count - to_move > 0:
-				inventory_ref.set_slot(source_index, source_item, source_count - to_move)
-			else:
-				inventory_ref.clear_slot(source_index)
-		else:
-			inventory_ref.set_slot(target_index, source_item, source_count)
-			inventory_ref.set_slot(source_index, target_item, target_count)
+	if source_item.get("id") == target_item.get("id") and source_item.get("id") != "empty":
+		var stack_size = source_item.get("stack_size", 64)
+		var to_move = min(source_count, stack_size - target_count)
+		inventory_ref.set_slot(target_index, target_item, target_count + to_move)
+		if source_count - to_move > 0: inventory_ref.set_slot(source_index, source_item, source_count - to_move)
+		else: inventory_ref.clear_slot(source_index)
+	else:
+		inventory_ref.set_slot(target_index, source_item, source_count)
+		inventory_ref.set_slot(source_index, target_item, target_count)
 	refresh_display()
 
 func _on_slot_item_dropped_outside(item: Dictionary, count: int, slot) -> void:
-	var slot_idx = slot.slot_index
-	if inventory_ref and inventory_ref.has_method("clear_slot"):
-		inventory_ref.clear_slot(slot_idx)
+	if inventory_ref and inventory_ref.has_method("clear_slot"): inventory_ref.clear_slot(slot.slot_index)
 	var player = get_tree().get_first_node_in_group("player")
 	var drop_pos = Vector3.ZERO
 	var drop_velocity = Vector3.ZERO
@@ -590,17 +495,14 @@ func _spawn_pickup(item: Dictionary, count: int, pos: Vector3, velocity: Vector3
 			if temp_instance is RigidBody3D:
 				get_tree().root.add_child(temp_instance)
 				temp_instance.global_position = pos
-				if not temp_instance.is_in_group("interactable"):
-					temp_instance.add_to_group("interactable")
+				if not temp_instance.is_in_group("interactable"): temp_instance.add_to_group("interactable")
 				temp_instance.set_meta("item_data", item.duplicate())
 				temp_instance.linear_velocity = velocity
 				spawned_directly = true
-			else:
-				temp_instance.queue_free()
+			else: temp_instance.queue_free()
 	if not spawned_directly:
 		var pickup_scene = load("res://modules/world_player_v2/features/data_pickups/pickup_item.tscn")
-		if not pickup_scene:
-			return
+		if not pickup_scene: return
 		var pickup = pickup_scene.instantiate()
 		get_tree().root.add_child(pickup)
 		pickup.global_position = pos

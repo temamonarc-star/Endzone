@@ -1,7 +1,6 @@
 extends Node
 class_name FirstPersonPistolV2
-## FirstPersonPistol - Handles first-person pistol visuals with sway, bobbing, shooting animation
-## Shows pistol when equipped, hides when other items selected.
+## FirstPersonPistol - Handles first-person pistol visuals with sway, bobbing, muzzle flash, shooting animation
 
 const PISTOL_SOUND = preload("res://game/sound/pistol-shot-233473.mp3")
 const RELOAD_SOUND = preload("res://game/sound/mag-reload-81594.mp3")
@@ -23,6 +22,8 @@ var player: CharacterBody3D = null
 var camera: Camera3D = null
 var hand_holder: Node3D = null
 var pistol_mesh: Node3D = null
+var muzzle_flash_root: Node3D = null
+var muzzle_light: OmniLight3D = null
 var anim_player: AnimationPlayer = null
 var shot_player: AudioStreamPlayer3D = null
 var reload_player: AudioStreamPlayer3D = null
@@ -66,11 +67,9 @@ func _setup_pistol() -> void:
 			pistol_mesh.scale = pistol_scale
 			pistol_mesh.position = pistol_position
 			pistol_mesh.rotation_degrees = pistol_rotation
-			
 			pistol_origin = pistol_position
-			
 			anim_player = _find_anim_player(pistol_mesh)
-	
+			_create_muzzle_flash()
 	shot_player = AudioStreamPlayer3D.new()
 	shot_player.name = "PistolShotAudio"
 	shot_player.stream = PISTOL_SOUND
@@ -91,6 +90,57 @@ func _setup_pistol() -> void:
 	
 	if pistol_mesh:
 		pistol_mesh.visible = should_show_pending
+
+func _create_muzzle_flash() -> void:
+	muzzle_flash_root = Node3D.new()
+	muzzle_flash_root.name = "MuzzleFlash"
+	muzzle_flash_root.position = Vector3(0.085, -0.068, -0.34)
+	muzzle_flash_root.visible = false
+	hand_holder.add_child(muzzle_flash_root)
+
+	var core_mat = StandardMaterial3D.new()
+	core_mat.albedo_color = Color(1.0, 0.92, 0.55)
+	core_mat.emission_enabled = true
+	core_mat.emission = Color(1.0, 0.65, 0.15)
+	core_mat.emission_energy_multiplier = 6.0
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	var flame_main = MeshInstance3D.new()
+	var cone = CylinderMesh.new()
+	cone.top_radius = 0.002
+	cone.bottom_radius = 0.032
+	cone.height = 0.13
+	flame_main.mesh = cone
+	flame_main.material_override = core_mat
+	flame_main.rotation_degrees = Vector3(-90, 0, 0)
+	flame_main.position = Vector3(0, 0, -0.05)
+	muzzle_flash_root.add_child(flame_main)
+
+	for angle in [0.0, 60.0, 120.0]:
+		var fin = MeshInstance3D.new()
+		var box = BoxMesh.new()
+		box.size = Vector3(0.085, 0.008, 0.015)
+		fin.mesh = box
+		fin.material_override = core_mat
+		fin.rotation_degrees = Vector3(0, 0, angle)
+		muzzle_flash_root.add_child(fin)
+
+	muzzle_light = OmniLight3D.new()
+	muzzle_light.light_color = Color(1.0, 0.68, 0.22)
+	muzzle_light.light_energy = 3.5
+	muzzle_light.omni_range = 4.5
+	muzzle_flash_root.add_child(muzzle_light)
+
+func _trigger_muzzle_flash() -> void:
+	if not muzzle_flash_root: return
+	muzzle_flash_root.position = Vector3(0.002, -0.035, -0.37) if is_aiming else Vector3(0.082, -0.066, -0.33)
+	muzzle_flash_root.rotation.z = randf_range(0.0, TAU)
+	var s := randf_range(0.85, 1.25)
+	muzzle_flash_root.scale = Vector3(s, s, s)
+	muzzle_flash_root.visible = true
+	await get_tree().create_timer(0.065).timeout
+	if is_instance_valid(muzzle_flash_root):
+		muzzle_flash_root.visible = false
 
 func _find_anim_player(node: Node) -> AnimationPlayer:
 	if node is AnimationPlayer:
@@ -115,7 +165,6 @@ func _process(delta: float) -> void:
 		return
 	
 	is_aiming = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED
-	
 	_update_sway_and_bob(delta)
 
 func _update_sway_and_bob(delta: float) -> void:
@@ -128,43 +177,35 @@ func _update_sway_and_bob(delta: float) -> void:
 	var target_pos = ads_origin if is_aiming else pistol_origin
 	var target_rot = ads_rotation if is_aiming else pistol_rotation
 	
-	var target_sway = Vector3(
-		-mouse_input.x * current_sway,
-		mouse_input.y * current_sway,
-		0
-	)
-	
+	var target_sway = Vector3(-mouse_input.x * current_sway, mouse_input.y * current_sway, 0)
 	var bob_offset = Vector3.ZERO
 	if player.is_on_floor() and player.velocity.length() > 1.0:
 		sway_time += delta
 		bob_offset.y = sin(sway_time * bob_freq) * current_bob
 		bob_offset.x = cos(sway_time * bob_freq * 2.0) * current_bob * 0.5
 	
-	var total_target = target_sway + bob_offset
-	hand_holder.position = hand_holder.position.lerp(total_target, delta * sway_smoothing)
-	
+	hand_holder.position = hand_holder.position.lerp(target_sway + bob_offset, delta * sway_smoothing)
 	var smooth_speed = 20.0 if is_aiming else sway_smoothing
 	pistol_mesh.position = pistol_mesh.position.lerp(target_pos, delta * smooth_speed)
 	pistol_mesh.rotation_degrees = pistol_mesh.rotation_degrees.lerp(target_rot, delta * smooth_speed)
-	
 	mouse_input = Vector2.ZERO
 
 func _on_item_changed(_slot: int, item: Dictionary) -> void:
 	var item_id = item.get("id", "")
 	var should_show = (item_id == "heavy_pistol")
 	should_show_pending = should_show
-	
 	if has_node("/root/PlayerSignals"):
 		PlayerSignals.pistol_fire_ready.emit()
-	
 	if pistol_mesh:
 		pistol_mesh.visible = should_show
+	if muzzle_flash_root and not should_show:
+		muzzle_flash_root.visible = false
 
 func _on_pistol_fired() -> void:
 	if not shot_player:
 		return
-	
 	shot_player.play()
+	_trigger_muzzle_flash()
 	_play_shoot_animation()
 
 func _play_shoot_animation() -> void:
@@ -188,22 +229,17 @@ func _play_shoot_animation() -> void:
 	
 	anim_player.stop()
 	anim_player.play(anim_name)
-	
 	await get_tree().create_timer(0.4).timeout
-	
 	if is_instance_valid(anim_player) and not is_reloading:
 		anim_player.stop()
-	
 	if has_node("/root/PlayerSignals"):
 		PlayerSignals.pistol_fire_ready.emit()
 
 func _on_pistol_reload() -> void:
 	if is_reloading or not reload_player:
 		return
-	
 	is_reloading = true
 	reload_player.play()
-	
 	if anim_player:
 		_play_reload_animation()
 	else:
@@ -216,19 +252,14 @@ func _play_reload_animation() -> void:
 		if "allanim" in name.to_lower() or "reload" in name.to_lower():
 			anim_name = name
 			break
-	
 	if anim_name == "":
 		await get_tree().create_timer(2.45).timeout
 		is_reloading = false
 		return
-	
 	anim_player.stop()
 	anim_player.play(anim_name)
 	anim_player.seek(0.4, true)
-	
 	await get_tree().create_timer(2.45).timeout
-	
 	if is_instance_valid(anim_player):
 		anim_player.stop()
-	
 	is_reloading = false

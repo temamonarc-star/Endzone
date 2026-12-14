@@ -22,7 +22,8 @@ static func get_test_items() -> Array[Dictionary]:
 			"category": ItemCategory.TOOL,
 			"damage": 2,
 			"mining_strength": 1.5,
-			"stack_size": 1
+			"stack_size": 1,
+			"scene": "res://models/items/player_pickaxe/1/sketchfab_scene.tscn"
 		},
 		{
 			"id": "axe_stone",
@@ -30,7 +31,8 @@ static func get_test_items() -> Array[Dictionary]:
 			"category": ItemCategory.TOOL,
 			"damage": 3,
 			"mining_strength": 0.5,
-			"stack_size": 1
+			"stack_size": 1,
+			"scene": "res://models/items/player_axe/1/animated_fps_axe.glb"
 		},
 		{
 			"id": "bucket_water",
@@ -46,7 +48,8 @@ static func get_test_items() -> Array[Dictionary]:
 			"category": ItemCategory.TOOL,
 			"damage": 2,
 			"mining_strength": 1.5,
-			"stack_size": 1
+			"stack_size": 1,
+			"scene": "res://models/items/player_shovel/1/sketchfab_scene.tscn"
 		},
 		{
 			"id": "dirt",

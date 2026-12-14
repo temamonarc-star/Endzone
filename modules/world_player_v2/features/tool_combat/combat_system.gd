@@ -1500,33 +1500,8 @@ func _check_durability_target() -> void:
 	
 	durability_target = null
 
-func _spawn_pistol_hit_effect(pos: Vector3) -> void:
-	# Check if markers are enabled
-	if has_node("/root/ToolConfig"):
-		if not get_node("/root/ToolConfig").pistol_hit_marker_enabled:
-			return
-	
-	var mesh_instance = MeshInstance3D.new()
-	var sphere = SphereMesh.new()
-	sphere.radius = 0.05
-	sphere.height = 0.1
-	
-	var mat = StandardMaterial3D.new()
-	mat.albedo_color = Color.RED
-	mat.emission_enabled = true
-	mat.emission = Color.RED
-	mat.emission_energy_multiplier = 2.0
-	
-	mesh_instance.mesh = sphere
-	mesh_instance.material_override = mat
-	
-	get_tree().root.add_child(mesh_instance)
-	mesh_instance.global_position = pos
-	
-	await get_tree().create_timer(2.0).timeout.connect(func(): 
-		if is_instance_valid(mesh_instance):
-			mesh_instance.queue_free()
-	)
+func _spawn_pistol_hit_effect(_pos: Vector3) -> void:
+	pass
 
 ## Helper to play a specific range of an audio file using a temporary player
 func _play_audio_range(template_player: AudioStreamPlayer3D, range_data: Array) -> void:

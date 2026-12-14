@@ -7,8 +7,8 @@ class_name PlayerStatsFeature
 var signals: Node = null
 
 # Health
-var health: int = 10
-var max_health: int = 10
+var health: int = 100
+var max_health: int = 100
 
 # Stamina
 var stamina: float = 100.0
@@ -19,11 +19,12 @@ var stamina_regen_rate: float = 10.0 # Per second
 var is_dead: bool = false
 
 func _ready() -> void:
-	# Try to find local signals node (sibling or child)
+	max_health = 100
+	health = 100
 	signals = get_node_or_null("../signals")
 	if not signals:
 		signals = get_node_or_null("signals")
-	
+
 	DebugManager.log_player("PlayerStatsFeature: Initialized")
 
 func take_damage(amount: int, source: Node = null) -> void:
@@ -104,7 +105,7 @@ func get_save_data() -> Dictionary:
 ## Deserialize stats from save
 func load_save_data(data: Dictionary) -> void:
 	health = data.get("health", max_health)
-	max_health = data.get("max_health", 10)
+	max_health = data.get("max_health", 100)
 	stamina = data.get("stamina", max_stamina)
 	max_stamina = data.get("max_stamina", 100.0)
 	is_dead = data.get("is_dead", false)
@@ -116,4 +117,3 @@ func load_save_data(data: Dictionary) -> void:
 		signals.stamina_changed.emit(stamina, max_stamina)
 	
 	DebugManager.log_player("PlayerStats: Loaded save data (Health: %d/%d, Stamina: %.1f/%.1f)" % [health, max_health, stamina, max_stamina])
-
