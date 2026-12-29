@@ -32,6 +32,7 @@ CollisionDebugger="*res://modules/debug_module/collision_debugger.gd"
 ToolConfig="*res://modules/world_player_v2/features/tool_combat/tool_config.gd"
 RendererFallback="*res://addons/renderer_fallback/renderer_fallback.gd"
 PauseMenu="*uid://ckdee7lspcdut"
+EndzoneRadialMenu_gd="*uid://c1se166hsncj4"
 
 [display]
 

@@ -45,41 +45,42 @@ func set_item(data: Dictionary, count: int = 1) -> void:
 	item_count = count
 	_update_visual()
 
-func _resolve_scene_path() -> String:
-	var scene_path: String = item_data.get("scene", "")
-	if scene_path != "" and ResourceLoader.exists(scene_path):
-		return scene_path
-	var id_low: String = (item_data.get("id", "") + " " + item_data.get("name", "")).to_lower()
-	if "pistol" in id_low or "пистолет" in id_low:
-		return "res://models/pistol/heavy_pistol_physics.tscn"
-	if "pickaxe" in id_low or "кирка" in id_low:
-		return "res://models/items/player_pickaxe/1/sketchfab_scene.tscn"
-	if "axe" in id_low or "топор" in id_low:
-		return "res://models/items/player_axe/1/animated_fps_axe.glb"
-	if "shovel" in id_low or "лопат" in id_low:
-		return "res://models/items/player_shovel/1/sketchfab_scene.tscn"
-	return ""
-
 func _update_visual() -> void:
 	if not mesh:
 		return
-	var scene_path := _resolve_scene_path()
-	if scene_path != "":
-		var custom_scene = load(scene_path)
+	for child in mesh.get_children():
+		child.queue_free()
+
+	var id_low: String = (str(item_data.get("id", "")) + " " + str(item_data.get("name", ""))).to_lower()
+
+	if "pistol" in id_low or "пистолет" in id_low:
+		var custom_scene = load("res://models/pistol/heavy_pistol_physics.tscn")
 		if custom_scene:
-			for child in mesh.get_children():
-				child.queue_free()
 			var model_instance = custom_scene.instantiate()
 			if model_instance is RigidBody3D:
 				model_instance.freeze = true
 				model_instance.collision_layer = 0
 				model_instance.collision_mask = 0
 			_hide_collision_shapes(model_instance)
-			model_instance.scale = Vector3(0.55, 0.55, 0.55)
-			model_instance.position = Vector3.ZERO
+			model_instance.scale = Vector3(0.65, 0.65, 0.65)
 			mesh.add_child(model_instance)
 			mesh.mesh = null
 			return
+
+	if "axe" in id_low or "топор" in id_low:
+		mesh.mesh = null
+		mesh.add_child(_build_clean_axe_mesh())
+		return
+
+	if "pickaxe" in id_low or "кирка" in id_low:
+		mesh.mesh = null
+		mesh.add_child(_build_clean_pickaxe_mesh())
+		return
+
+	if "shovel" in id_low or "лопат" in id_low:
+		mesh.mesh = null
+		mesh.add_child(_build_clean_shovel_mesh())
+		return
 
 	if not mesh.mesh:
 		mesh.mesh = BoxMesh.new()
@@ -93,6 +94,36 @@ func _update_visual() -> void:
 		ItemDefs.ItemCategory.OBJECT: mat.albedo_color = Color(0.8, 0.6, 0.4)
 		_: mat.albedo_color = Color.WHITE
 	mesh.material_override = mat
+
+func _build_clean_axe_mesh() -> Node3D:
+	var root := Node3D.new()
+	var w_mat := StandardMaterial3D.new(); w_mat.albedo_color = Color(0.52, 0.32, 0.15)
+	var s_mat := StandardMaterial3D.new(); s_mat.albedo_color = Color(0.72, 0.75, 0.80); s_mat.metallic = 0.8
+	var h := MeshInstance3D.new(); var hm := BoxMesh.new(); hm.size = Vector3(0.05, 0.68, 0.07)
+	h.mesh = hm; h.material_override = w_mat; root.add_child(h)
+	var b := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.26, 0.16, 0.035)
+	b.mesh = bm; b.position = Vector3(0.10, 0.22, 0); b.material_override = s_mat; root.add_child(b)
+	return root
+
+func _build_clean_pickaxe_mesh() -> Node3D:
+	var root := Node3D.new()
+	var w_mat := StandardMaterial3D.new(); w_mat.albedo_color = Color(0.52, 0.32, 0.15)
+	var s_mat := StandardMaterial3D.new(); s_mat.albedo_color = Color(0.72, 0.75, 0.80); s_mat.metallic = 0.8
+	var h := MeshInstance3D.new(); var hm := BoxMesh.new(); hm.size = Vector3(0.05, 0.68, 0.05)
+	h.mesh = hm; h.material_override = w_mat; root.add_child(h)
+	var hd := MeshInstance3D.new(); var hdm := BoxMesh.new(); hdm.size = Vector3(0.48, 0.06, 0.06)
+	hd.mesh = hdm; hd.position = Vector3(0, 0.26, 0); hd.material_override = s_mat; root.add_child(hd)
+	return root
+
+func _build_clean_shovel_mesh() -> Node3D:
+	var root := Node3D.new()
+	var w_mat := StandardMaterial3D.new(); w_mat.albedo_color = Color(0.52, 0.32, 0.15)
+	var s_mat := StandardMaterial3D.new(); s_mat.albedo_color = Color(0.68, 0.72, 0.78); s_mat.metallic = 0.8
+	var h := MeshInstance3D.new(); var hm := CylinderMesh.new(); hm.top_radius = 0.022; hm.bottom_radius = 0.022; hm.height = 0.68
+	h.mesh = hm; h.material_override = w_mat; root.add_child(h)
+	var sc := MeshInstance3D.new(); var scm := BoxMesh.new(); scm.size = Vector3(0.20, 0.24, 0.025)
+	sc.mesh = scm; sc.position = Vector3(0, -0.32, 0); sc.material_override = s_mat; root.add_child(sc)
+	return root
 
 func _hide_collision_shapes(node: Node) -> void:
 	if node is CollisionShape3D:

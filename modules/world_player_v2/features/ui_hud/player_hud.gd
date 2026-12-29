@@ -48,6 +48,8 @@ func _ready() -> void:
 		PlayerSignals.camera_underwater_toggled.connect(_on_camera_underwater_toggled)
 		PlayerSignals.terraformer_material_changed.connect(_on_terraformer_material_changed)
 		PlayerSignals.item_added.connect(_on_item_added)
+		if PlayerSignals.has_signal("player_died"):
+			PlayerSignals.player_died.connect(_on_ez_player_died)
 	
 	_setup_hotbar()
 	var exit_btn = game_menu.find_child("ExitButton", true, false)
@@ -114,6 +116,7 @@ func _ready() -> void:
 	var quickload_btn = game_menu.find_child("QuickLoadButton", true, false)
 	if quickload_btn: quickload_btn.pressed.connect(_on_quickload_pressed)
 	call_deferred("_connect_to_save_manager")
+	call_deferred("_bind_local_player_death")
 	mode_label.text = "PLAY"
 	interaction_prompt.visible = false
 	game_menu.visible = false
@@ -170,6 +173,8 @@ func _connect_to_save_manager() -> void:
 			save_mgr.load_completed.connect(_on_load_completed)
 
 func _on_item_added(item_data: Dictionary, amount: int) -> void:
+	if ez_interact_pill:
+		ez_interact_pill.visible = false
 	if amount <= 0: return
 	var item_name = _translate_item_name(item_data.get("name", "Предмет"))
 	show_toast("+%d  %s" % [amount, item_name], "item")
@@ -300,6 +305,10 @@ func _update_compass() -> void:
 
 func _update_status_bars() -> void:
 	if has_node("/root/PlayerStats"):
+		if PlayerStats.max_health < 100:
+			PlayerStats.max_health = 100
+			if PlayerStats.health == 10:
+				PlayerStats.health = 100
 		health_bar.value = PlayerStats.health
 		health_bar.max_value = PlayerStats.max_health
 		stamina_bar.value = PlayerStats.stamina
@@ -539,6 +548,7 @@ func _on_save_completed(success: bool, _path: String) -> void:
 
 func _on_load_completed(success: bool, _path: String) -> void:
 	if success: show_toast("Сохранение загружено", "info")
+
 func _setup_ez_toast_and_interact() -> void:
 	ez_toast_container = VBoxContainer.new()
 	ez_toast_container.name = "EndzoneToastContainer"
@@ -562,10 +572,7 @@ func _setup_ez_toast_and_interact() -> void:
 	psb.border_color = Color(1.0, 0.56, 0.04, 0.75)
 	psb.set_border_width_all(1)
 	psb.set_corner_radius_all(10)
-	psb.content_margin_left = 12
-	psb.content_margin_right = 16
-	psb.content_margin_top = 6
-	psb.content_margin_bottom = 6
+	psb.content_margin_left = 12; psb.content_margin_right = 16; psb.content_margin_top = 6; psb.content_margin_bottom = 6
 	ez_interact_pill.add_theme_stylebox_override("panel", psb)
 	ez_interact_pill.visible = false
 	add_child(ez_interact_pill)
@@ -578,17 +585,10 @@ func _setup_ez_toast_and_interact() -> void:
 	var ksb = StyleBoxFlat.new()
 	ksb.bg_color = Color(1.0, 0.56, 0.04, 1.0)
 	ksb.set_corner_radius_all(6)
-	ksb.content_margin_left = 9
-	ksb.content_margin_right = 9
-	ksb.content_margin_top = 2
-	ksb.content_margin_bottom = 2
+	ksb.content_margin_left = 9; ksb.content_margin_right = 9; ksb.content_margin_top = 2; ksb.content_margin_bottom = 2
 	key_box.add_theme_stylebox_override("panel", ksb)
-	var klbl = Label.new()
-	klbl.text = "E"
-	klbl.add_theme_font_size_override("font_size", 14)
-	klbl.add_theme_color_override("font_color", Color.WHITE)
-	key_box.add_child(klbl)
-	row.add_child(key_box)
+	var klbl = Label.new(); klbl.text = "E"; klbl.add_theme_font_size_override("font_size", 14); klbl.add_theme_color_override("font_color", Color.WHITE)
+	key_box.add_child(klbl); row.add_child(key_box)
 
 	ez_interact_action_lbl = Label.new()
 	ez_interact_action_lbl.text = "Подобрать"
@@ -601,7 +601,7 @@ func _show_ez_interact_prompt(raw_prompt: String) -> void:
 	var clean := raw_prompt.strip_edges()
 	clean = clean.replace("[E]", "").replace("(E)", "").replace("Press E to", "").replace("Press E", "").strip_edges()
 	clean = clean.replace("Pick up", "Подобрать").replace("Pickup", "Подобрать").replace("Take", "Взять")
-	clean = clean.replace("Open", "Открыть").replace("Close", "Закрыть").replace("Use", "Использовать").replace("Enter", "Сесть")
+	clean = clean.replace("Open", "Открыть").replace("Close", "Закрыть").replace("Use", "Использовать").replace("Enter", "Сесть").replace("Interact", "Подобрать")
 	if clean == "": clean = "Взаимодействовать"
 	ez_interact_action_lbl.text = clean
 	ez_interact_pill.visible = true
@@ -619,18 +619,11 @@ func show_toast(text: String, kind: String = "info") -> void:
 	sb.border_color = accent
 	sb.border_width_left = 3
 	sb.set_corner_radius_all(8)
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
+	sb.content_margin_left = 14; sb.content_margin_right = 14; sb.content_margin_top = 8; sb.content_margin_bottom = 8
 	card.add_theme_stylebox_override("panel", sb)
 
-	var lbl = Label.new()
-	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", 13)
-	lbl.add_theme_color_override("font_color", Color.WHITE)
-	card.add_child(lbl)
-	ez_toast_container.add_child(card)
+	var lbl = Label.new(); lbl.text = text; lbl.add_theme_font_size_override("font_size", 13); lbl.add_theme_color_override("font_color", Color.WHITE)
+	card.add_child(lbl); ez_toast_container.add_child(card)
 
 	var tw = create_tween()
 	tw.tween_interval(2.4)
@@ -643,6 +636,7 @@ var ez_hp_value_label: Label = null
 var ez_stamina_bar: ProgressBar = null
 var ez_stamina_value_label: Label = null
 var ez_item_name_label: Label = null
+var ez_death_screen: ColorRect = null
 
 const EZ_ITEM_NAMES_RU: Dictionary = {
 	"Fists": "Кулаки", "Empty": "Пусто", "Stone Pickaxe": "Каменная кирка",
@@ -816,60 +810,74 @@ func _animate_ez_hotbar_selection(selected_idx: int) -> void:
 		var tw = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(slot, "position:y", -10.0 if is_sel else 0.0, 0.18); tw.tween_property(slot, "scale", Vector2(1.06, 1.06) if is_sel else Vector2(1.0, 1.0), 0.18)
 		ez_slot_tweens[i] = tw
-var ez_death_screen: ColorRect = null
 
-func _setup_ez_death_screen() -> void:
-	if ez_death_screen: return
-	if has_node("/root/PlayerSignals") and not PlayerSignals.player_died.is_connected(_on_ez_player_died):
-		PlayerSignals.player_died.connect(_on_ez_player_died)
+func _bind_local_player_death() -> void:
+	for i in range(15):
+		await get_tree().create_timer(0.3).timeout
+		var player = get_tree().get_first_node_in_group("player")
+		if player:
+			var bstats = player.get_node_or_null("Systems/BodyStats")
+			if bstats:
+				var sigs = bstats.get_node_or_null("../signals")
+				if not sigs: sigs = bstats.get_node_or_null("signals")
+				if sigs and sigs.has_signal("player_died") and not sigs.player_died.is_connected(_on_ez_player_died):
+					sigs.player_died.connect(_on_ez_player_died)
+			return
 
-	ez_death_screen = ColorRect.new()
-	ez_death_screen.name = "EndzoneDeathScreen"
-	ez_death_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ez_death_screen.color = Color(0.08, 0.01, 0.01, 0.88)
-	ez_death_screen.visible = false
-	add_child(ez_death_screen)
-
-	var center = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ez_death_screen.add_child(center)
-
-	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 18)
-	center.add_child(vbox)
-
-	var title = Label.new()
-	title.text = "ВЫ ПОГИБЛИ"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 46)
-	title.add_theme_color_override("font_color", Color(0.96, 0.24, 0.24))
-	_apply_clean_shadow(title)
-	vbox.add_child(title)
-
-	var sub = Label.new()
-	sub.text = "Вы потеряли сознание в пустоши ENDZONE. Выберите точку возрождения:"
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_font_size_override("font_size", 15)
-	sub.add_theme_color_override("font_color", Color(0.85, 0.87, 0.90))
-	vbox.add_child(sub)
-
-	var spawns = [
-		{"title": "🏥  Лагерь Выживших (Безопасная зона)", "pos": Vector3(0, 12, 0)},
-		{"title": "🌲  Лесной аванпост (Север)", "pos": Vector3(45, 14, -60)},
-		{"title": "🛣  Заброшенное шоссе (Юг)", "pos": Vector3(-50, 12, 55)}
-	]
-	for sp in spawns:
-		var btn = Button.new()
-		btn.text = sp["title"]
-		btn.custom_minimum_size = Vector2(380, 48)
-		btn.add_theme_font_size_override("font_size", 14)
-		var target_pos: Vector3 = sp["pos"]
-		btn.pressed.connect(func(): _respawn_player_at(target_pos))
-		vbox.add_child(btn)
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E:
+		if ez_interact_pill and ez_interact_pill.visible:
+			await get_tree().create_timer(0.12).timeout
+			if ez_interact_pill:
+				ez_interact_pill.visible = false
 
 func _on_ez_player_died() -> void:
-	_setup_ez_death_screen()
-	if ez_interact_pill: ez_interact_pill.visible = false
+	if not ez_death_screen:
+		ez_death_screen = ColorRect.new()
+		ez_death_screen.name = "EndzoneDeathScreen"
+		ez_death_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+		ez_death_screen.color = Color(0.08, 0.01, 0.01, 0.88)
+		add_child(ez_death_screen)
+
+		var center = CenterContainer.new()
+		center.set_anchors_preset(Control.PRESET_FULL_RECT)
+		ez_death_screen.add_child(center)
+
+		var vbox = VBoxContainer.new()
+		vbox.add_theme_constant_override("separation", 18)
+		center.add_child(vbox)
+
+		var title = Label.new()
+		title.text = "ВЫ ПОГИБЛИ"
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title.add_theme_font_size_override("font_size", 46)
+		title.add_theme_color_override("font_color", Color(0.96, 0.24, 0.24))
+		_apply_clean_shadow(title)
+		vbox.add_child(title)
+
+		var sub = Label.new()
+		sub.text = "Выберите точку возрождения в пустоши ENDZONE:"
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sub.add_theme_font_size_override("font_size", 15)
+		sub.add_theme_color_override("font_color", Color(0.85, 0.87, 0.90))
+		vbox.add_child(sub)
+
+		var spawns = [
+			{"title": "🏥  Лагерь Выживших (Безопасная зона)", "pos": Vector3(0, 12, 0)},
+			{"title": "🌲  Лесной аванпост (Север)", "pos": Vector3(45, 14, -60)},
+			{"title": "🛣  Заброшенное шоссе (Юг)", "pos": Vector3(-50, 12, 55)}
+		]
+		for sp in spawns:
+			var btn = Button.new()
+			btn.text = sp["title"]
+			btn.custom_minimum_size = Vector2(380, 48)
+			btn.add_theme_font_size_override("font_size", 14)
+			var target_pos: Vector3 = sp["pos"]
+			btn.pressed.connect(func(): _respawn_player_at(target_pos))
+			vbox.add_child(btn)
+
+	if ez_interact_pill:
+		ez_interact_pill.visible = false
 	ez_death_screen.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -888,15 +896,3 @@ func _respawn_player_at(spawn_pos: Vector3) -> void:
 		ez_death_screen.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	show_toast("Вы возродились на выбранной точке", "success")
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_READY:
-		call_deferred("_init_ez_death_hook")
-
-func _init_ez_death_hook() -> void:
-	_setup_ez_death_screen()
-	if has_node("/root/PlayerSignals") and not PlayerSignals.item_added.is_connected(_hide_ez_interact_on_pickup):
-		PlayerSignals.item_added.connect(_hide_ez_interact_on_pickup)
-
-func _hide_ez_interact_on_pickup(_item: Dictionary, _amt: int) -> void:
-	if ez_interact_pill:
-		ez_interact_pill.visible = false

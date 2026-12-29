@@ -35,6 +35,8 @@ var current_stage: Stage = Stage.TERRAIN
 
 func _ready() -> void:
 	layer = 120
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().paused = true
 	visible = true
 	if panel:
 		panel.visible = false
@@ -235,6 +237,7 @@ func update_progress(percent: float, message: String) -> void:
 		status_label.text = message
 
 func _start_fade_out() -> void:
+	get_tree().paused = false
 	is_loading = false
 	fade_timer = FADE_DURATION
 	loading_complete.emit()

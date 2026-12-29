@@ -32,9 +32,9 @@ func _setup_icon_nodes() -> void:
 	icon_rect.name = "ItemIcon"
 	icon_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	icon_rect.offset_left = 5
-	icon_rect.offset_top = 4
+	icon_rect.offset_top = 5
 	icon_rect.offset_right = -5
-	icon_rect.offset_bottom = -13
+	icon_rect.offset_bottom = -5
 	icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -43,17 +43,7 @@ func _setup_icon_nodes() -> void:
 
 	sub_name_lbl = Label.new()
 	sub_name_lbl.name = "SubNameLabel"
-	sub_name_lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	sub_name_lbl.offset_top = -15
-	sub_name_lbl.offset_left = 3
-	sub_name_lbl.offset_right = -3
-	sub_name_lbl.offset_bottom = -2
-	sub_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub_name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	sub_name_lbl.add_theme_font_size_override("font_size", 9)
-	sub_name_lbl.add_theme_color_override("font_color", Color(0.88, 0.90, 0.95))
-	sub_name_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
-	sub_name_lbl.add_theme_constant_override("outline_size", 2)
+	sub_name_lbl.visible = false
 	sub_name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(sub_name_lbl)
 
@@ -75,7 +65,6 @@ func _update_display() -> void:
 	var item = slot_data.get("item", {})
 	var count = slot_data.get("count", 0)
 	var item_id: String = str(item.get("id", "empty"))
-	var is_hotbar := (slot_index >= 100)
 
 	if item_id == "empty" or count <= 0:
 		if item_label: item_label.text = ""
@@ -93,10 +82,9 @@ func _update_display() -> void:
 		if count_label:
 			count_label.text = str(count) if count > 1 else ""
 		if sub_name_lbl:
-			sub_name_lbl.text = item_name
-			sub_name_lbl.visible = not is_hotbar
+			sub_name_lbl.visible = false
 		if icon_rect:
-			icon_rect.offset_bottom = -5 if is_hotbar else -14
+			icon_rect.offset_bottom = -5
 			_apply_realistic_icon(item)
 		modulate = Color.WHITE
 
@@ -108,21 +96,6 @@ func _resolve_png_path(item: Dictionary) -> String:
 	var png_candidate := "res://assets/icons/%s.png" % item_id
 	if ResourceLoader.exists(png_candidate):
 		return png_candidate
-	return ""
-
-func _resolve_3d_scene_path(item: Dictionary) -> String:
-	var sp: String = str(item.get("scene", ""))
-	if sp != "" and ResourceLoader.exists(sp):
-		return sp
-	var id_low: String = (str(item.get("id", "")) + " " + str(item.get("name", ""))).to_lower()
-	if "pistol" in id_low or "пистолет" in id_low:
-		return "res://models/pistol/heavy_pistol_physics.tscn"
-	if "pickaxe" in id_low or "кирка" in id_low:
-		return "res://models/items/player_pickaxe/1/sketchfab_scene.tscn"
-	if "axe" in id_low or "топор" in id_low:
-		return "res://models/items/player_axe/1/animated_fps_axe.glb"
-	if "shovel" in id_low or "лопат" in id_low:
-		return "res://models/items/player_shovel/1/sketchfab_scene.tscn"
 	return ""
 
 func _apply_realistic_icon(item: Dictionary) -> void:
@@ -144,6 +117,7 @@ func _apply_realistic_icon(item: Dictionary) -> void:
 	icon_rect.visible = false
 	_render_queue.append({"slot": self, "item": item.duplicate(true)})
 	_process_render_queue()
+
 func _process_render_queue() -> void:
 	if _is_rendering or _render_queue.is_empty():
 		return
@@ -214,21 +188,81 @@ func _process_render_queue() -> void:
 	_is_rendering = false
 
 func _build_3d_model_for_item(item: Dictionary) -> Node3D:
-	var scene_path := _resolve_3d_scene_path(item)
-	if scene_path != "":
-		var packed = load(scene_path)
-		if packed:
-			var inst = packed.instantiate()
-			if inst is RigidBody3D:
-				inst.freeze = true
-			return inst
-
-	var mi := MeshInstance3D.new()
+	var id_low: String = (str(item.get("id", "")) + " " + str(item.get("name", ""))).to_lower()
 	var mat := StandardMaterial3D.new()
 	mat.roughness = 0.45
-	mat.metallic = 0.15
-	var id_low: String = (str(item.get("id", "")) + " " + str(item.get("name", ""))).to_lower()
+	mat.metallic = 0.25
 
+	if "axe" in id_low or "топор" in id_low:
+		var root := Node3D.new()
+		var handle := MeshInstance3D.new()
+		var h_mesh := BoxMesh.new()
+		h_mesh.size = Vector3(0.06, 0.72, 0.08)
+		handle.mesh = h_mesh
+		var w_mat := StandardMaterial3D.new()
+		w_mat.albedo_color = Color(0.55, 0.34, 0.16)
+		handle.material_override = w_mat
+		root.add_child(handle)
+
+		var blade := MeshInstance3D.new()
+		var b_mesh := BoxMesh.new()
+		b_mesh.size = Vector3(0.28, 0.18, 0.04)
+		blade.mesh = b_mesh
+		blade.position = Vector3(0.11, 0.24, 0)
+		var s_mat := StandardMaterial3D.new()
+		s_mat.albedo_color = Color(0.75, 0.78, 0.84)
+		s_mat.metallic = 0.8
+		blade.material_override = s_mat
+		root.add_child(blade)
+		return root
+
+	if "shovel" in id_low or "лопат" in id_low:
+		var root := Node3D.new()
+		var handle := MeshInstance3D.new()
+		var h_mesh := CylinderMesh.new()
+		h_mesh.top_radius = 0.025; h_mesh.bottom_radius = 0.025; h_mesh.height = 0.72
+		handle.mesh = h_mesh
+		var w_mat := StandardMaterial3D.new()
+		w_mat.albedo_color = Color(0.55, 0.34, 0.16)
+		handle.material_override = w_mat
+		root.add_child(handle)
+
+		var scoop := MeshInstance3D.new()
+		var s_mesh := BoxMesh.new()
+		s_mesh.size = Vector3(0.22, 0.26, 0.03)
+		scoop.mesh = s_mesh
+		scoop.position = Vector3(0, -0.34, 0)
+		var s_mat := StandardMaterial3D.new()
+		s_mat.albedo_color = Color(0.68, 0.72, 0.78)
+		s_mat.metallic = 0.8
+		scoop.material_override = s_mat
+		root.add_child(scoop)
+		return root
+
+	if "pickaxe" in id_low or "кирка" in id_low:
+		var root := Node3D.new()
+		var handle := MeshInstance3D.new()
+		var h_mesh := BoxMesh.new()
+		h_mesh.size = Vector3(0.06, 0.72, 0.06)
+		handle.mesh = h_mesh
+		var w_mat := StandardMaterial3D.new()
+		w_mat.albedo_color = Color(0.55, 0.34, 0.16)
+		handle.material_override = w_mat
+		root.add_child(handle)
+
+		var head := MeshInstance3D.new()
+		var hd_mesh := BoxMesh.new()
+		hd_mesh.size = Vector3(0.52, 0.07, 0.07)
+		head.mesh = hd_mesh
+		head.position = Vector3(0, 0.28, 0)
+		var s_mat := StandardMaterial3D.new()
+		s_mat.albedo_color = Color(0.75, 0.78, 0.84)
+		s_mat.metallic = 0.8
+		head.material_override = s_mat
+		root.add_child(head)
+		return root
+
+	var mi := MeshInstance3D.new()
 	if "bucket" in id_low or "ведро" in id_low:
 		var cyl := CylinderMesh.new()
 		cyl.top_radius = 0.24; cyl.bottom_radius = 0.19; cyl.height = 0.42
